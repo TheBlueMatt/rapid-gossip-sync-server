@@ -301,7 +301,7 @@ pub fn serialize_stripped_channel_announcement(announcement: &UnsignedChannelAnn
 }
 
 pub(super) fn serialize_stripped_channel_update(update: &UpdateSerialization, default_values: &DefaultUpdateValues, previous_scid: u64) -> Vec<u8> {
-	let mut serialized_flags = update.flags();
+	let mut serialized_flags = update.flags() & 0b_0000_0011;
 
 	if previous_scid > update.scid() {
 		panic!("unsorted scids!");
@@ -396,4 +396,37 @@ pub(super) fn find_leading_histogram_entries(histogram: HashMap<&NodeFeatures, u
 	let mut entry_counts: Vec<_> = histogram.iter().filter(|&(_, &count)| count > 1).collect();
 	entry_counts.sort_by(|a, b| b.1.cmp(&a.1));
 	entry_counts.into_iter().take(count).map(|(&features, _count)| features.clone()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use bitcoin::Network;
+
+	#[test]
+	fn test_unknown_channel_flags_are_not_serialized() {
+		let update = UnsignedChannelUpdate {
+			chain_hash: ChainHash::using_genesis_block(Network::Bitcoin),
+			short_channel_id: 0,
+			timestamp: 0,
+			message_flags: 0,
+			channel_flags: 0xff,
+			cltv_expiry_delta: 0,
+			htlc_minimum_msat: 0,
+			fee_base_msat: 0,
+			fee_proportional_millionths: 0,
+			htlc_maximum_msat: 0,
+			excess_data: vec![],
+		};
+		let defaults = DefaultUpdateValues::default();
+
+		let full = UpdateSerialization::Full(update.clone());
+		assert_eq!(serialize_stripped_channel_update(&full, &defaults, 0), vec![0, 0b_0000_0011]);
+
+		let incremental = UpdateSerialization::Incremental(update, MutatedProperties::default());
+		assert_eq!(serialize_stripped_channel_update(&incremental, &defaults, 0), vec![0, 0b_1000_0011]);
+
+		let reminder = UpdateSerialization::Reminder(0, 0xff);
+		assert_eq!(serialize_stripped_channel_update(&reminder, &defaults, 0), vec![0, 0b_1000_0011]);
+	}
 }
